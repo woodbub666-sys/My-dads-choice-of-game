@@ -1,0 +1,1190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>ZonkCraft: Backrooms — Level 0</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0d0b05; overflow: hidden; font-family: 'Courier New', monospace; }
+        canvas { display: block; image-rendering: pixelated; }
+        #ui {
+            position: absolute; top: 15px; left: 15px;
+            color: #c8a030; font-size: 20px;
+            text-shadow: 0 0 8px #c8a030, 2px 2px 0 #000;
+            pointer-events: none;
+        }
+        #ui .title { color: #e8d080; font-weight: bold; font-size: 22px; margin-bottom: 10px; text-shadow: 0 0 12px #c8a030; }
+        #ui .hp { color: #c8a030; }
+        #ui .sc { color: #e8d080; }
+        #overlay {
+            position: absolute; inset: 0;
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            background: rgba(5,4,1,0.92);
+            color: #c8a030;
+            font-family: 'Courier New', monospace;
+            z-index: 10;
+        }
+        #overlay h1 { font-size: 42px; color: #e8d060; text-shadow: 0 0 30px #c8a020, 0 0 60px #806010; margin-bottom: 8px; }
+        #overlay .sublabel { font-size: 14px; color: #806820; letter-spacing: 4px; margin-bottom: 20px; }
+        #overlay p { font-size: 16px; color: #806820; margin-bottom: 8px; }
+        #overlay .start-btn {
+            margin-top: 30px; padding: 14px 40px;
+            background: #5a4510; color: #e8d060; border: 1px solid #c8a030;
+            font-family: 'Courier New', monospace; font-size: 18px; font-weight: bold;
+            cursor: pointer; text-transform: uppercase;
+            box-shadow: 0 0 20px rgba(200,160,30,0.3);
+            transition: all 0.2s;
+        }
+        #overlay .start-btn:hover { background: #7a6020; box-shadow: 0 0 30px rgba(200,160,30,0.6); }
+        #controls {
+            position: absolute; bottom: 15px; left: 15px;
+            color: #4a3810; font-size: 14px; pointer-events: none;
+        }
+        #hitflash {
+            position: absolute; inset: 0;
+            background: rgba(255,0,0,0);
+            pointer-events: none;
+            transition: background 0.1s;
+        }
+        #ammobadge {
+            position: absolute; bottom: 40px; right: 30px;
+            color: #c8a030; font-size: 28px; font-weight: bold;
+            text-shadow: 0 0 10px #c8a030;
+            pointer-events: none;
+        }
+        #shootBtn {
+            display: none;
+            position: absolute; bottom: 40px; right: 30px;
+            width: 90px; height: 90px; border-radius: 50%;
+            background: rgba(90,60,10,0.9);
+            border: 3px solid #c8a030;
+            color: #e8d060; font-family: 'Courier New', monospace;
+            font-size: 13px; font-weight: bold;
+            box-shadow: 0 0 20px rgba(200,160,30,0.4);
+            cursor: pointer; user-select: none;
+            align-items: center; justify-content: center;
+            text-align: center; line-height: 1.2;
+            z-index: 5; -webkit-tap-highlight-color: transparent;
+        }
+        #shootBtn:active { background: rgba(130,100,20,0.95); transform: scale(0.93); }
+        #joystickZone {
+            display: none;
+            position: absolute; bottom: 30px; left: 30px;
+            width: 130px; height: 130px; border-radius: 50%;
+            border: 2px solid rgba(200,160,30,0.2);
+            background: rgba(200,160,30,0.04);
+            z-index: 5; touch-action: none;
+        }
+        @media (pointer: coarse) {
+            #controls { display: none; }
+            #ammobadge { display: none; }
+            #shootBtn { display: flex; }
+            #joystickZone { display: block; }
+            #ui { font-size: 15px; }
+        }
+    </style>
+</head>
+<body>
+
+<canvas id="gameCanvas"></canvas>
+
+<div id="ui">
+    <div class="title">☢ BACKROOMS — LEVEL 0</div>
+    <div>Sanity: <span id="health" class="hp">100</span>%</div>
+    <div>Entities Fled: <span id="score" class="sc">0</span></div>
+</div>
+
+<div id="hitflash"></div>
+<div id="ammobadge">AMMO: ∞</div>
+<button id="shootBtn" ontouchstart="mobileshoot()">🔦<br>SHOOT</button>
+<div id="joystickZone"></div>
+
+<div id="controls">
+    [W][A][S][D] Move &nbsp;|&nbsp; [Mouse] Look &nbsp;|&nbsp; [Click] or [E] Shoot
+</div>
+
+<div id="overlay">
+    <h1>BACKROOMS</h1>
+    <div class="sublabel">— LEVEL 0 : THE HUB —</div>
+    <p id="overlay-controls-desktop" style="color:#806820">WASD move &nbsp;|&nbsp; Mouse look &nbsp;|&nbsp; Click / E shoot</p>
+    <p id="overlay-controls-mobile" style="color:#806820; display:none">Left joystick move &nbsp;|&nbsp; Drag right to look &nbsp;|&nbsp; SHOOT button</p>
+    <p style="color:#4a3810; font-size:14px; margin-top:6px">You have clipped through reality. There is no exit.</p>
+    <p style="color:#4a3810; font-size:14px">Don't let the entities find you.</p>
+    <button class="start-btn" onclick="startGame()">TAP TO ENTER</button>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const overlay = document.getElementById('overlay');
+const hitflash = document.getElementById('hitflash');
+
+// Low-res render for DOOM feel
+const RES_SCALE = 0.5;
+let W, H, RW, RH;
+
+function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W;
+    canvas.height = H;
+    RW = Math.floor(W * RES_SCALE);
+    RH = Math.floor(H * RES_SCALE);
+    offCanvas.width = RW;
+    offCanvas.height = RH;
+}
+
+// Offscreen canvas for low-res rendering
+const offCanvas = document.createElement('canvas');
+const off = offCanvas.getContext('2d');
+
+window.addEventListener('resize', resize);
+
+// ===================== LEVELS =====================
+let currentLevel = 0;
+let killsThisLevel = 0;
+const KILLS_TO_ADVANCE = 1; // kill the 1 entity to get the painting
+let levelTransitioning = false;
+
+// Painting mechanic
+let hasPainting = false;
+let paintingPickupMsg = 0;   // countdown frames for pickup message
+let placedPainting = false;
+
+// Altar = the spot where you hang the painting (map tile 19,1 — far end of a corridor)
+const ALTAR_X = 19.5;
+const ALTAR_Y = 1.5;
+
+const MAPS = [
+    // Level 0 — The Hub (backrooms yellow maze)
+    [
+        [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+        [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+        [1,0,1,1,1,0,1,1,1,1,0,1,1,0,1,1,1,1,1,0,1,1,0,1],
+        [1,0,1,0,0,0,0,0,0,1,0,0,1,0,0,0,0,0,1,0,0,1,0,1],
+        [1,0,1,0,1,1,1,0,0,1,0,0,0,0,1,0,1,0,1,1,0,1,0,1],
+        [1,0,0,0,1,0,0,0,0,0,0,1,1,0,1,0,1,0,0,0,0,0,0,1],
+        [1,1,1,0,1,0,1,1,1,0,0,0,1,0,0,0,1,1,1,0,1,1,1,1],
+        [1,0,0,0,0,0,0,0,1,0,1,0,0,0,1,0,0,0,1,0,0,0,0,1],
+        [1,0,1,1,1,1,0,0,0,0,1,1,1,0,1,1,0,0,0,0,1,1,0,1],
+        [1,0,0,0,0,1,0,1,1,0,0,0,0,0,0,1,0,1,1,0,0,1,0,1],
+        [1,1,1,0,0,1,0,0,1,0,1,1,1,1,0,1,0,0,1,0,0,0,0,1],
+        [1,0,0,0,1,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,1,1,0,1],
+        [1,0,1,0,1,0,1,1,1,0,1,0,0,1,0,1,1,1,0,0,0,1,0,1],
+        [1,0,1,0,0,0,0,0,1,0,1,0,0,0,0,0,0,1,0,1,0,0,0,1],
+        [1,0,1,1,1,1,0,0,0,0,0,0,1,1,1,0,0,1,0,1,1,1,0,1],
+        [1,0,0,0,0,1,0,1,1,1,0,0,0,0,1,0,0,0,0,0,0,0,0,1],
+        [1,1,1,0,0,0,0,0,0,1,0,1,1,0,1,1,1,1,0,1,1,1,0,1],
+        [1,0,0,0,1,1,1,0,0,0,0,0,1,0,0,0,0,1,0,0,0,1,0,1],
+        [1,0,1,0,0,0,1,0,1,1,1,0,0,0,1,1,0,0,0,1,0,0,0,1],
+        [1,0,1,1,1,0,0,0,0,0,1,1,1,0,0,1,0,1,0,1,0,1,1,1],
+        [1,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,1],
+        [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+    ],
+    // Level 1 — The Pool Rooms (open pools separated by walls)
+    [
+        [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+        [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+        [1,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,1],
+        [1,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,1],
+        [1,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,1],
+        [1,0,0,0,0,0,1,1,0,0,1,0,0,1,1,0,0,0,0,0,0,0,0,1],
+        [1,0,0,0,0,0,1,1,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,1],
+        [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+        [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+        [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+        [1,1,0,0,1,1,0,0,0,0,0,0,0,0,0,0,1,1,0,0,1,1,0,1],
+        [1,1,0,0,1,1,0,0,0,0,0,0,0,0,0,0,1,1,0,0,1,1,0,1],
+        [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+        [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+        [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+        [1,0,0,0,0,0,1,1,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,1],
+        [1,0,0,0,0,0,1,1,0,0,1,0,0,1,1,0,0,0,0,0,0,0,0,1],
+        [1,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,1],
+        [1,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,1],
+        [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+        [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+        [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+    ],
+];
+
+let MAP = MAPS[0];
+let MAP_W = MAP[0].length;
+let MAP_H = MAP.length;
+
+// ===================== PLAYER =====================
+const player = {
+    x: 2.0, y: 2.0,
+    angle: 0,
+    speed: 0.07,
+    health: 100,
+    score: 0,
+    shootCooldown: 0
+};
+
+// ===================== ENEMIES =====================
+let enemies = [];
+
+const LEVEL_CONFIG = [
+    { maxEnemies: 1, respawnDelay: 4000, speed: [0.007, 0.013] },
+    { maxEnemies: 3, respawnDelay: 2000, speed: [0.009, 0.016] },
+];
+
+function spawnEnemy() {
+    const cfg = LEVEL_CONFIG[currentLevel];
+    if (enemies.filter(e => !e.dying).length >= cfg.maxEnemies) return;
+    let ex, ey, attempts = 0;
+    do {
+        ex = 1 + Math.floor(Math.random() * (MAP_W - 2));
+        ey = 1 + Math.floor(Math.random() * (MAP_H - 2));
+        attempts++;
+    } while ((MAP[ey][ex] !== 0 || (Math.abs(ex - player.x) < 5 && Math.abs(ey - player.y) < 5)) && attempts < 300);
+    const spd = cfg.speed;
+    enemies.push({
+        x: ex + 0.5, y: ey + 0.5,
+        speed: spd[0] + Math.random() * (spd[1] - spd[0]),
+        health: 1, hitTimer: 0,
+        dying: false, dyingTimer: 0,
+        spawnTimer: 30,
+        level: currentLevel,
+        bobOffset: Math.random() * Math.PI * 2,
+    });
+}
+
+function tryRespawn() {
+    const cfg = LEVEL_CONFIG[currentLevel];
+    if (enemies.filter(e => !e.dying).length < cfg.maxEnemies) spawnEnemy();
+}
+
+function advanceLevel() {
+    if (levelTransitioning || currentLevel >= 1) return;
+    levelTransitioning = true;
+    // Show transition screen
+    overlay.style.display = 'flex';
+    overlay.innerHTML = `
+        <h1 style="color:#4af;font-size:36px;text-shadow:0 0 30px #08f,0 0 60px #048">THE POOL ROOMS</h1>
+        <div style="color:#6be;letter-spacing:4px;font-size:13px;margin-bottom:20px">— LEVEL 1 —</div>
+        <p style="color:#4af;font-size:15px">The water is still. Something is in it.</p>
+        <p style="color:#267;font-size:13px;margin-top:8px">Don't go near the pools.</p>
+        <button class="start-btn" onclick="enterLevel1()" style="margin-top:28px;padding:12px 36px;background:#0a2a3a;color:#4af;border:1px solid #4af;font-family:'Courier New';font-size:18px;cursor:pointer;box-shadow:0 0 20px rgba(0,150,255,0.4);">DESCEND</button>
+    `;
+}
+
+function enterLevel1() {
+    currentLevel = 1;
+    MAP = MAPS[1];
+    MAP_W = MAP[0].length;
+    MAP_H = MAP.length;
+    killsThisLevel = 0;
+    enemies = [];
+    particles = [];
+    player.x = 2.5; player.y = 2.5;
+    // Update HUD colors for pool rooms
+    document.querySelector('#ui .title').innerText = '🌊 THE POOL ROOMS — LEVEL 1';
+    document.querySelector('#ui .title').style.color = '#4af';
+    document.querySelector('#ui .title').style.textShadow = '0 0 12px #08f';
+    document.getElementById('health').style.color = '#4af';
+    document.getElementById('score').style.color = '#6be';
+    for (let i = 0; i < 3; i++) setTimeout(() => spawnEnemy(), i * 600);
+    overlay.style.display = 'none';
+    levelTransitioning = false;
+}
+
+// ===================== PARTICLES =====================
+let particles = [];
+
+function spawnBlood(worldX, worldY, count) {
+    for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 0.01 + Math.random() * 0.04;
+        particles.push({
+            x: worldX, y: worldY,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            life: 1.0,
+            decay: 0.02 + Math.random() * 0.03,
+            type: 'blood'
+        });
+    }
+}
+
+// ===================== SCREEN SHAKE =====================
+let shakeTimer = 0;
+let shakeIntensity = 0;
+let shakeOffX = 0, shakeOffY = 0;
+
+function triggerShake(intensity, duration) {
+    if (intensity > shakeIntensity) {
+        shakeIntensity = intensity;
+        shakeTimer = duration;
+    }
+}
+
+// ===================== KILL POPUPS =====================
+let killPopups = [];
+
+function spawnKillPopup() {
+    killPopups.push({ life: 1.0, decay: 0.018 });
+}
+
+// ===================== TORCH FLICKER =====================
+let torchFlicker = 1.0;
+let torchTarget = 1.0;
+
+// FOV breathe — subtle living feeling
+let fovBreathe = 0;
+let deathWarpTimer = 0;
+
+spawnEnemy();
+
+// ===================== INPUT =====================
+const keys = {};
+const isMobile = navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches;
+
+// Show correct overlay hint
+if (isMobile) {
+    document.getElementById('overlay-controls-mobile').style.display = 'block';
+    document.getElementById('overlay-controls-desktop').style.display = 'none';
+}
+
+document.addEventListener('keydown', e => {
+    keys[e.key.toLowerCase()] = true;
+    // E key shoots
+    if (e.key.toLowerCase() === 'e' && gameRunning && player.shootCooldown <= 0) {
+        shoot();
+        gunShootTimer = 12;
+        player.shootCooldown = 12;
+    }
+});
+document.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+
+let gameRunning = false;
+
+// ---- Desktop mouse look + click shoot ----
+canvas.addEventListener('click', () => {
+    if (!gameRunning || isMobile) return;
+    canvas.requestPointerLock();
+});
+
+document.addEventListener('mousemove', e => {
+    if (document.pointerLockElement === canvas) {
+        player.angle += e.movementX * 0.007;
+    }
+});
+
+document.addEventListener('mousedown', () => {
+    if (document.pointerLockElement !== canvas || !gameRunning) return;
+    if (player.shootCooldown > 0) return;
+    shoot();
+    gunShootTimer = 12;
+    player.shootCooldown = 12;
+});
+
+// ---- Mobile shoot button ----
+function mobileshoot() {
+    if (!gameRunning || player.shootCooldown > 0) return;
+    shoot();
+    gunShootTimer = 12;
+    player.shootCooldown = 12;
+}
+
+// ---- Mobile joystick ----
+const joystickZone = document.getElementById('joystickZone');
+let joystick = { active: false, id: null, baseX: 0, baseY: 0, dx: 0, dy: 0 };
+
+joystickZone.addEventListener('touchstart', e => {
+    e.preventDefault();
+    const t = e.changedTouches[0];
+    const rect = joystickZone.getBoundingClientRect();
+    joystick.active = true;
+    joystick.id = t.identifier;
+    joystick.baseX = rect.left + rect.width / 2;
+    joystick.baseY = rect.top + rect.height / 2;
+    joystick.dx = 0; joystick.dy = 0;
+}, { passive: false });
+
+joystickZone.addEventListener('touchmove', e => {
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+        if (t.identifier === joystick.id) {
+            const raw_dx = t.clientX - joystick.baseX;
+            const raw_dy = t.clientY - joystick.baseY;
+            const maxR = 50;
+            const dist = Math.sqrt(raw_dx*raw_dx + raw_dy*raw_dy);
+            const clamped = Math.min(dist, maxR);
+            joystick.dx = (raw_dx / dist) * clamped / maxR;
+            joystick.dy = (raw_dy / dist) * clamped / maxR;
+        }
+    }
+}, { passive: false });
+
+joystickZone.addEventListener('touchend', e => {
+    for (const t of e.changedTouches) {
+        if (t.identifier === joystick.id) {
+            joystick.active = false; joystick.dx = 0; joystick.dy = 0;
+        }
+    }
+}, { passive: false });
+
+// ---- Mobile look (right side drag) ----
+let lookTouch = { active: false, id: null, lastX: 0, lastY: 0 };
+
+canvas.addEventListener('touchstart', e => {
+    if (!gameRunning) return;
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+        // Right half of screen = look
+        if (t.clientX > window.innerWidth * 0.4 && !lookTouch.active) {
+            lookTouch.active = true;
+            lookTouch.id = t.identifier;
+            lookTouch.lastX = t.clientX;
+            lookTouch.lastY = t.clientY;
+        }
+    }
+}, { passive: false });
+
+canvas.addEventListener('touchmove', e => {
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+        if (t.identifier === lookTouch.id && lookTouch.active) {
+            const dx = t.clientX - lookTouch.lastX;
+            player.angle += dx * 0.013;
+            lookTouch.lastX = t.clientX;
+            lookTouch.lastY = t.clientY;
+        }
+    }
+}, { passive: false });
+
+canvas.addEventListener('touchend', e => {
+    for (const t of e.changedTouches) {
+        if (t.identifier === lookTouch.id) {
+            lookTouch.active = false;
+        }
+    }
+}, { passive: false });
+
+let muzzleFlashTimer = 0;
+
+function shoot() {
+    muzzleFlashTimer = 10;
+    triggerShake(6, 12);
+    const FOV = Math.PI / 3;
+    for (let i = enemies.length - 1; i >= 0; i--) {
+        const e = enemies[i];
+        if (e.dying) continue;
+        const dx = e.x - player.x;
+        const dy = e.y - player.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist > 18) continue;
+
+        let angleToEnemy = Math.atan2(dy, dx) - player.angle;
+        while (angleToEnemy > Math.PI) angleToEnemy -= Math.PI * 2;
+        while (angleToEnemy < -Math.PI) angleToEnemy += Math.PI * 2;
+
+        const tolerance = Math.atan2(0.5, dist);
+        if (Math.abs(angleToEnemy) < tolerance) {
+            // Start death animation instead of instant removal
+            e.dying = true;
+            e.dyingTimer = 28;
+            spawnBlood(e.x, e.y, 28);
+            player.score++;
+            killsThisLevel++;
+            document.getElementById('score').innerText = player.score;
+            spawnKillPopup();
+            triggerShake(9, 16);
+            deathWarpTimer = 12;
+            const cfg = LEVEL_CONFIG[currentLevel];
+            // On Level 0: killing the entity drops the painting
+            if (currentLevel === 0 && !hasPainting && !placedPainting) {
+                setTimeout(() => {
+                    hasPainting = true;
+                    paintingPickupMsg = 300; // show message for 5 seconds
+                }, 800);
+            } else {
+                setTimeout(tryRespawn, cfg.respawnDelay);
+            }
+            break;
+        }
+    }
+    hitflash.style.background = 'rgba(255,220,100,0.12)';
+    setTimeout(() => hitflash.style.background = 'rgba(255,0,0,0)', 55);
+}
+
+// ===================== RAYCASTING =====================
+let zBuffer;
+
+function castRays() {
+    const FOV = currentFOV;
+    const halfFOV = FOV / 2;
+
+    // Fluorescent flicker — occasional full stutter like a dying tube light
+    if (Math.random() < 0.012) torchTarget = Math.random() < 0.2 ? 0.05 : 0.75 + Math.random() * 0.25;
+    torchFlicker += (torchTarget - torchFlicker) * 0.18;
+
+    // Screen shake offset
+    if (shakeTimer > 0) {
+        shakeOffX = (Math.random() - 0.5) * shakeIntensity;
+        shakeOffY = (Math.random() - 0.5) * shakeIntensity;
+        shakeTimer--;
+        shakeIntensity *= 0.88;
+    } else {
+        shakeOffX = 0; shakeOffY = 0;
+    }
+
+    // ---- CEILING + FLOOR: level-aware ----
+    // Perspective ceiling grid — vanishing point at horizon center
+    const vx = RW / 2, vy = RH / 2;
+    const ceilAlpha = torchFlicker * 0.18;
+
+    if (currentLevel === 0) {
+    // ---- LEVEL 0 ceiling ----
+    off.fillStyle = '#111009';
+    off.fillRect(0, 0, RW, RH / 2);
+    off.fillStyle = '#1e1605';
+    off.fillRect(0, RH / 2, RW, RH / 2);
+    const ceilRows = 10;
+    for (let r = 1; r < ceilRows; r++) {
+        const t = r / ceilRows;
+        const cy2 = Math.floor(vy * (1 - t));
+        off.strokeStyle = `rgba(160,130,50,${(ceilAlpha * (1 - t * 0.5)).toFixed(2)})`;
+        off.lineWidth = 1;
+        off.beginPath(); off.moveTo(0, cy2); off.lineTo(RW, cy2); off.stroke();
+    }
+    // Vertical lines converging to vanishing point
+    const ceilCols = 8;
+    for (let c = 0; c <= ceilCols; c++) {
+        const bx = Math.floor((c / ceilCols) * RW);
+        off.strokeStyle = `rgba(160,130,50,${(ceilAlpha * 0.7).toFixed(2)})`;
+        off.lineWidth = 1;
+        off.beginPath(); off.moveTo(bx, 0); off.lineTo(vx, vy); off.stroke();
+    }
+
+    // Fluorescent light fixtures in ceiling grid cells
+    const fixtureRows = [0.18, 0.42, 0.68];
+    const fixtureCols = [0.22, 0.5, 0.78];
+    for (const fr of fixtureRows) {
+        for (const fc of fixtureCols) {
+            const fx2 = Math.floor(RW * fc);
+            // perspective: rows closer to horizon = closer to vy
+            const fy2 = Math.floor(RH / 2 * (1 - fr));
+            const fw = Math.floor(RW * 0.07 * fr);
+            const fh = Math.floor(RH * 0.012 * fr);
+            const fAlpha = torchFlicker * fr;
+
+            // Fixture box
+            off.fillStyle = `rgba(255,250,215,${(fAlpha * 0.9).toFixed(2)})`;
+            off.fillRect(fx2 - fw/2, fy2, fw, fh);
+
+            // Glow cone downward from fixture
+            const grd = off.createRadialGradient(fx2, fy2 + fh, 1, fx2, vy, Math.floor(RH * 0.45 * fr));
+            grd.addColorStop(0, `rgba(230,205,120,${(fAlpha * 0.22).toFixed(2)})`);
+            grd.addColorStop(1, 'rgba(0,0,0,0)');
+            off.fillStyle = grd;
+            off.fillRect(fx2 - Math.floor(RW*0.15*fr), fy2, Math.floor(RW*0.3*fr), Math.floor(RH/2 * fr * 1.2));
+        }
+    }
+
+    // ---- LEVEL 0 floor — dirty yellow-brown carpet ----
+    off.fillStyle = '#1e1605';
+    off.fillRect(0, RH / 2, RW, RH / 2);
+
+    // Floor perspective grid (carpet seams)
+    const floorAlpha = torchFlicker * 0.12;
+    const floorRows2 = 10;
+    for (let r = 1; r < floorRows2; r++) {
+        const t = r / floorRows2;
+        const fy3 = Math.floor(RH / 2 + RH / 2 * t);
+        off.strokeStyle = `rgba(180,140,40,${(floorAlpha * t).toFixed(2)})`;
+        off.lineWidth = 1;
+        off.beginPath(); off.moveTo(0, fy3); off.lineTo(RW, fy3); off.stroke();
+    }
+    for (let c = 0; c <= ceilCols; c++) {
+        const bx = Math.floor((c / ceilCols) * RW);
+        off.strokeStyle = `rgba(160,120,30,${(floorAlpha * 0.6).toFixed(2)})`;
+        off.lineWidth = 1;
+        off.beginPath(); off.moveTo(vx, vy); off.lineTo(bx, RH); off.stroke();
+    }
+    } else {
+    // ---- LEVEL 1: Pool Rooms ceiling — grey concrete panels ----
+    off.fillStyle = '#0d1214';
+    off.fillRect(0, 0, RW, RH/2);
+    const ceilAlpha2 = torchFlicker * 0.14;
+    const poolCols = 6;
+    for (let r = 1; r < 10; r++) {
+        const t = r / 10;
+        off.strokeStyle = `rgba(80,100,110,${(ceilAlpha2*(1-t*0.4)).toFixed(2)})`;
+        off.lineWidth = 1;
+        off.beginPath(); off.moveTo(0, Math.floor(vy*(1-t))); off.lineTo(RW, Math.floor(vy*(1-t))); off.stroke();
+    }
+    for (let c = 0; c <= poolCols; c++) {
+        const bx = Math.floor((c/poolCols)*RW);
+        off.strokeStyle = `rgba(80,100,110,${(ceilAlpha2*0.5).toFixed(2)})`;
+        off.lineWidth = 1;
+        off.beginPath(); off.moveTo(bx, 0); off.lineTo(vx, vy); off.stroke();
+    }
+    // Overhead cool-white tube lights
+    for (const lx of [0.2, 0.5, 0.8]) {
+        const lScreenX = Math.floor(RW * lx);
+        const lW = Math.floor(RW * 0.05);
+        const lAlpha = torchFlicker * 0.8;
+        off.fillStyle = `rgba(210,240,255,${lAlpha.toFixed(2)})`;
+        off.fillRect(lScreenX - lW/2, 1, lW, Math.floor(RH*0.025));
+        const lgrd = off.createLinearGradient(0, Math.floor(RH*0.025), 0, Math.floor(RH*0.35));
+        lgrd.addColorStop(0, `rgba(150,210,255,${(lAlpha*0.25).toFixed(2)})`);
+        lgrd.addColorStop(1, 'rgba(0,0,0,0)');
+        off.fillStyle = lgrd;
+        off.fillRect(lScreenX - Math.floor(RW*0.12), 0, Math.floor(RW*0.24), Math.floor(RH*0.35));
+    }
+    // ---- LEVEL 1 floor — shimmering pool water ----
+    off.fillStyle = '#071820';
+    off.fillRect(0, RH/2, RW, RH/2);
+    const ripple = Math.sin(Date.now() * 0.002) * 0.5 + 0.5;
+    for (let r = 1; r < 14; r++) {
+        const t = r / 14;
+        const fy3 = Math.floor(RH/2 + RH/2*t);
+        const shimAlpha = (0.05 + ripple * 0.09) * t;
+        off.strokeStyle = `rgba(60,160,200,${shimAlpha.toFixed(2)})`;
+        off.lineWidth = 1;
+        off.beginPath(); off.moveTo(0, fy3); off.lineTo(RW, fy3); off.stroke();
+    }
+    // Caustic shimmer blobs
+    for (let i = 0; i < 6; i++) {
+        const cx2 = Math.floor(RW * ((i+0.5)/6 + Math.sin(Date.now()*0.001+i)*0.04));
+        const cy3 = Math.floor(RH*0.65 + Math.sin(Date.now()*0.0015+i*2)*RH*0.08);
+        const cr = Math.floor(RW*0.04 + ripple*RW*0.015);
+        const cgrd = off.createRadialGradient(cx2, cy3, 1, cx2, cy3, cr);
+        cgrd.addColorStop(0, `rgba(80,200,240,${(ripple*0.18).toFixed(2)})`);
+        cgrd.addColorStop(1, 'rgba(0,0,0,0)');
+        off.fillStyle = cgrd;
+        off.fillRect(cx2-cr, cy3-cr, cr*2, cr*2);
+    }
+    for (let c = 0; c <= poolCols; c++) {
+        const bx = Math.floor((c/poolCols)*RW);
+        off.strokeStyle = `rgba(40,120,160,${(ceilAlpha2*0.4).toFixed(2)})`;
+        off.lineWidth = 1;
+        off.beginPath(); off.moveTo(vx, vy); off.lineTo(bx, RH); off.stroke();
+    }
+    }
+
+    zBuffer = new Float32Array(RW);
+
+    for (let col = 0; col < RW; col++) {
+        const rayAngle = player.angle - halfFOV + (col / RW) * FOV;
+        const rayDirX = Math.cos(rayAngle);
+        const rayDirY = Math.sin(rayAngle);
+
+        let mapX = Math.floor(player.x);
+        let mapY = Math.floor(player.y);
+
+        const deltaDistX = Math.abs(1 / rayDirX);
+        const deltaDistY = Math.abs(1 / rayDirY);
+
+        let stepX, stepY, sideDistX, sideDistY;
+
+        if (rayDirX < 0) { stepX = -1; sideDistX = (player.x - mapX) * deltaDistX; }
+        else              { stepX =  1; sideDistX = (mapX + 1 - player.x) * deltaDistX; }
+        if (rayDirY < 0) { stepY = -1; sideDistY = (player.y - mapY) * deltaDistY; }
+        else              { stepY =  1; sideDistY = (mapY + 1 - player.y) * deltaDistY; }
+
+        let hit = false, side = 0;
+        let safety = 0;
+        while (!hit && safety++ < 64) {
+            if (sideDistX < sideDistY) { sideDistX += deltaDistX; mapX += stepX; side = 0; }
+            else                        { sideDistY += deltaDistY; mapY += stepY; side = 1; }
+            if (mapY >= 0 && mapY < MAP_H && mapX >= 0 && mapX < MAP_W && MAP[mapY][mapX] > 0) hit = true;
+        }
+
+        const perpDist = side === 0
+            ? (mapX - player.x + (1 - stepX) / 2) / rayDirX
+            : (mapY - player.y + (1 - stepY) / 2) / rayDirY;
+
+        zBuffer[col] = perpDist;
+
+        const wallH = Math.min(RH * 3, RH / perpDist);
+        const wallTop = Math.floor((RH - wallH) / 2);
+
+        // Wall color by level
+        const shade = Math.min(1, 3.5 / (perpDist + 0.4)) * torchFlicker;
+        let wr, wg, wb;
+        if (currentLevel === 0) {
+            // Yellow wallpaper
+            wr = side === 0 ? Math.floor(210*shade) : Math.floor(160*shade);
+            wg = side === 0 ? Math.floor(172*shade) : Math.floor(130*shade);
+            wb = side === 0 ? Math.floor(55 *shade) : Math.floor(40 *shade);
+        } else {
+            // Pool rooms — white concrete tiles with blue tint
+            wr = side === 0 ? Math.floor(170*shade) : Math.floor(130*shade);
+            wg = side === 0 ? Math.floor(185*shade) : Math.floor(145*shade);
+            wb = side === 0 ? Math.floor(190*shade) : Math.floor(155*shade);
+        }
+        off.fillStyle = `rgb(${wr},${wg},${wb})`;
+        off.fillRect(col, wallTop, 1, wallH);
+
+        // Wall seam lines
+        const seamShade = Math.min(1, 2 / (perpDist + 0.5)) * torchFlicker;
+        const seamSpacing = Math.max(2, Math.floor(wallH / 4));
+        for (let s = wallTop; s < wallTop + wallH; s += seamSpacing) {
+            const sc = currentLevel === 0 ? `rgba(100,75,15,${(seamShade*0.35).toFixed(2)})` : `rgba(60,90,110,${(seamShade*0.25).toFixed(2)})`;
+            off.fillStyle = sc;
+            off.fillRect(col, s, 1, 1);
+        }
+    }
+}
+
+// ===================== SPRITES =====================
+function drawSprites() {
+    const warp = deathWarpTimer > 0 ? Math.sin(deathWarpTimer * 0.7) * 0.08 : 0;
+    const breathe = Math.sin(fovBreathe) * 0.012;
+    const FOV = Math.PI / 3 + breathe + warp;
+
+    // Sort back to front
+    const sorted = [...enemies].sort((a, b) => {
+        const da = (a.x - player.x) ** 2 + (a.y - player.y) ** 2;
+        const db = (b.x - player.x) ** 2 + (b.y - player.y) ** 2;
+        return db - da;
+    });
+
+    for (const s of sorted) {
+        const dx = s.x - player.x;
+        const dy = s.y - player.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+
+        let spriteAngle = Math.atan2(dy, dx) - player.angle;
+        while (spriteAngle > Math.PI) spriteAngle -= Math.PI * 2;
+        while (spriteAngle < -Math.PI) spriteAngle += Math.PI * 2;
+
+        if (Math.abs(spriteAngle) > FOV * 0.75) continue;
+
+        const screenX = Math.floor(RW / 2 + Math.tan(spriteAngle) * (RW / (2 * Math.tan(FOV / 2))));
+
+        // Death squash: shrink height and sink into floor
+        const dyingPct = s.dying ? (s.dyingTimer / 28) : 1;
+        const spawnPct = s.spawnTimer > 0 ? (1 - s.spawnTimer / 20) : 1;
+        const scalePct = dyingPct * spawnPct;
+
+        const spriteH = Math.min(RH * 2.5, Math.floor((RH / dist) * 1.5 * scalePct));
+        const spriteW = Math.floor(spriteH * 0.55);
+
+        const startX = screenX - Math.floor(spriteW / 2);
+        // Sink into ground on death
+        const sinkOffset = s.dying ? Math.floor((RH / dist) * (1 - dyingPct) * 0.4) : 0;
+        const startY = Math.floor((RH - spriteH) / 2) + sinkOffset;
+
+        const isHit = s.hitTimer > 0;
+        const alpha = s.dying ? dyingPct : spawnPct;
+
+        // Animate legs — slow walking cycle
+        const legCycle = Math.sin(Date.now() * 0.003 + s.x * 10) * 0.15;
+
+        if (s.level === 0) {
+        // ---- LEVEL 0 ENTITY: tall spindly dark figure ----
+        for (let col = startX; col < startX + spriteW; col++) {
+            if (col < 0 || col >= RW) continue;
+            if (dist >= zBuffer[col]) continue;
+            const tx = (col - startX) / spriteW;
+            const nearFade = Math.min(1, 3.5 / (dist + 0.3));
+            const bodyDark = isHit ? 160 : Math.floor(18 * nearFade * alpha);
+            const hitR = isHit ? 200 : bodyDark;
+            const hitG = isHit ? 80  : Math.floor(bodyDark * 0.4);
+            const hitB = isHit ? 20  : Math.floor(bodyDark * 0.2);
+            const headH = Math.floor(spriteH * 0.18);
+            const headCX = 0.5, headR = 0.28;
+            const headStart = startY;
+            const headDistX = Math.abs(tx - headCX) / headR;
+            if (headDistX < 1 && headDistX < 0.7) {
+                off.fillStyle = `rgb(${hitR},${hitG},${hitB})`;
+                off.fillRect(col, headStart, 1, headH);
+                const eyeY = headStart + Math.floor(headH * 0.38);
+                const eyeH = Math.max(1, Math.floor(headH * 0.28));
+                if (tx > 0.52 && tx < 0.65) {
+                    const eyeG = Math.floor(220 * nearFade * alpha * torchFlicker);
+                    off.fillStyle = `rgb(${Math.floor(eyeG*0.85)},${eyeG},0)`;
+                    off.fillRect(col, eyeY, 1, eyeH);
+                }
+            }
+            const neckStart = startY + headH;
+            const neckH = Math.floor(spriteH * 0.06);
+            if (tx > 0.42 && tx < 0.58) { off.fillStyle=`rgb(${hitR},${hitG},${hitB})`; off.fillRect(col, neckStart, 1, neckH); }
+            const torsoStart = neckStart + neckH;
+            const torsoH = Math.floor(spriteH * 0.28);
+            if (tx > 0.38 && tx < 0.62) { off.fillStyle=`rgb(${hitR},${hitG},${hitB})`; off.fillRect(col, torsoStart, 1, torsoH); }
+            const armY = torsoStart + Math.floor(torsoH*0.3);
+            if ((tx>0.1&&tx<0.36)||(tx>0.64&&tx<0.88)) { const ad=Math.floor(Math.abs(tx-0.5)*spriteH*0.06); off.fillStyle=`rgb(${hitR},${hitG},${hitB})`; off.fillRect(col, armY+ad, 1, Math.floor(spriteH*0.04)); }
+            const legStart2 = torsoStart + torsoH;
+            const legH2 = Math.floor(spriteH * 0.48);
+            const leftLegX=0.5-0.12-legCycle, rightLegX=0.5+0.12+legCycle, legWidth=0.07;
+            if (Math.abs(tx-leftLegX)<legWidth) { const lp=Math.min(1,Math.abs(tx-leftLegX)/legWidth); off.fillStyle=`rgb(${hitR},${hitG},${hitB})`; off.fillRect(col, legStart2+Math.floor(lp*legH2*0.1), 1, legH2-Math.floor(lp*legH2*0.1)); }
+            if (Math.abs(tx-rightLegX)<legWidth) { const lp=Math.min(1,Math.abs(tx-rightLegX)/legWidth); off.fillStyle=`rgb(${hitR},${hitG},${hitB})`; off.fillRect(col, legStart2+Math.floor(lp*legH2*0.1), 1, legH2-Math.floor(lp*legH2*0.1)); }
+        }
+        } else {
+        // ---- LEVEL 1 ENTITY: Pool Rooms creature — pale wet face, dark body ----
+        // Bob in and out of water — rises then dips
+        const bob = Math.sin(Date.now() * 0.0018 + s.bobOffset) * 0.5 + 0.5; // 0..1
+        const waterLineY = Math.floor(startY + spriteH * (0.55 + bob * 0.22));
+
+        for (let col = startX; col < startX + spriteW; col++) {
+            if (col < 0 || col >= RW) continue;
+            if (dist >= zBuffer[col]) continue;
+            const tx = (col - startX) / spriteW;
+            const nearFade = Math.min(1, 4 / (dist + 0.3));
+
+            // ---- PALE ROUND HEAD (top 30%) — wide oval ----
+            const headH = Math.floor(spriteH * 0.30);
+            const headCX = 0.5, headRX = 0.42, headRY = 1.0;
+            const hDist = Math.abs(tx - headCX) / headRX;
+            if (hDist < 1) {
+                // Face — pale grey-white
+                const faceShade = isHit ? 255 : Math.floor(195 * nearFade * alpha);
+                const faceG = isHit ? 200 : Math.floor(faceShade * 0.92);
+                const faceB = isHit ? 180 : faceShade;
+                off.fillStyle = `rgb(${faceShade},${faceG},${faceB})`;
+                off.fillRect(col, startY, 1, headH);
+
+                // Dark hollow eyes — two big black pits
+                const eyeY = startY + Math.floor(headH * 0.35);
+                const eyeH = Math.max(1, Math.floor(headH * 0.32));
+                if ((tx > 0.18 && tx < 0.36) || (tx > 0.62 && tx < 0.80)) {
+                    off.fillStyle = `rgb(8,8,10)`;
+                    off.fillRect(col, eyeY, 1, eyeH);
+                }
+                // Wet drip marks down face
+                if (tx > 0.44 && tx < 0.58) {
+                    const dripAlpha = nearFade * alpha * 0.35;
+                    off.fillStyle = `rgba(60,90,110,${dripAlpha.toFixed(2)})`;
+                    off.fillRect(col, startY + Math.floor(headH*0.6), 1, Math.floor(headH*0.4));
+                }
+            }
+
+            // ---- DARK WET BODY (30-80%) ----
+            const bodyStart = startY + headH;
+            const bodyH = Math.floor(spriteH * 0.50);
+            if (tx > 0.15 && tx < 0.85) {
+                const bShade = isHit ? 120 : Math.floor(28 * nearFade * alpha);
+                const bB = isHit ? 160 : Math.floor(bShade * 1.4);
+                off.fillStyle = `rgb(${bShade},${Math.floor(bShade*1.1)},${bB})`;
+                off.fillRect(col, bodyStart, 1, bodyH);
+            }
+            // Wide dark arms spread out (like treading water)
+            const armBob = Math.sin(Date.now() * 0.0022 + s.bobOffset) * 0.06;
+            const armY2 = bodyStart + Math.floor(bodyH * (0.3 + armBob));
+            const armH2 = Math.floor(spriteH * 0.06);
+            if (tx > 0.0 && tx < 0.15) {
+                const aShade = Math.floor(20 * nearFade * alpha);
+                off.fillStyle = `rgb(${aShade},${Math.floor(aShade*1.1)},${Math.floor(aShade*1.4)})`;
+                off.fillRect(col, armY2 + Math.floor((0.15-tx)*spriteH*0.08), 1, armH2);
+            }
+            if (tx > 0.85 && tx < 1.0) {
+                const aShade = Math.floor(20 * nearFade * alpha);
+                off.fillStyle = `rgb(${aShade},${Math.floor(aShade*1.1)},${Math.floor(aShade*1.4)})`;
+                off.fillRect(col, armY2 + Math.floor((tx-0.85)*spriteH*0.08), 1, armH2);
+            }
+
+            // ---- WATER SURFACE MASK — hides lower portion with rippling water color ----
+            if (col >= startX && col < startX + spriteW) {
+                const wAlpha = (0.7 + Math.sin(Date.now()*0.003 + col*0.1)*0.15) * alpha;
+                off.fillStyle = `rgba(7,24,32,${wAlpha.toFixed(2)})`;
+                off.fillRect(col, waterLineY, 1, Math.max(0, startY + spriteH - waterLineY));
+                // Water line shimmer
+                const shimA = (0.4 + Math.sin(Date.now()*0.004 + col*0.08)*0.2) * alpha;
+                off.fillStyle = `rgba(60,160,200,${shimA.toFixed(2)})`;
+                off.fillRect(col, waterLineY, 1, 2);
+            }
+        }
+        }
+
+        if (s.hitTimer > 0) s.hitTimer--;
+        if (s.spawnTimer > 0) s.spawnTimer--;
+    }
+
+    // Draw blood particles (projected into screen space)
+    for (const p of particles) {
+        if (p.type !== 'blood') continue;
+        const pdx = p.x - player.x;
+        const pdy = p.y - player.y;
+        const pdist = Math.sqrt(pdx*pdx + pdy*pdy);
+        let pAngle = Math.atan2(pdy, pdx) - player.angle;
+        while (pAngle > Math.PI) pAngle -= Math.PI * 2;
+        while (pAngle < -Math.PI) pAngle += Math.PI * 2;
+        if (Math.abs(pAngle) > Math.PI / 2.5) continue;
+        if (pdist >= 20) continue;
+
+        const px = Math.floor(RW / 2 + Math.tan(pAngle) * (RW / (2 * Math.tan(Math.PI / 6))));
+        const pSize = Math.max(1, Math.floor(2 / pdist));
+        const pScreenY = Math.floor(RH / 2 + (RH / pdist) * 0.1);
+
+        if (pdist < zBuffer[Math.max(0, Math.min(RW-1, px))]) {
+            const alpha = Math.floor(p.life * 255);
+            off.fillStyle = `rgba(180,0,0,${p.life.toFixed(2)})`;
+            off.fillRect(px - pSize, pScreenY - pSize, pSize*2, pSize*2);
+        }
+    }
+}
+
+// ===================== HUD =====================
+let gunBob = 0;
+let gunShootTimer = 0;
+
+function drawHUD() {
+    const isMoving = keys['w'] || keys['s'] || keys['q'] || keys['e'] || (isMobile && joystick.active);
+    gunBob += isMoving ? 0.14 : 0.04;
+    const bobAmt = isMoving ? 7 : 1.5;
+    const bobY = Math.sin(gunBob) * bobAmt;
+    const bobX = Math.sin(gunBob * 0.5) * bobAmt * 0.6;
+    const recoil = gunShootTimer > 0 ? (gunShootTimer / 12) * 30 : 0;
+    if (gunShootTimer > 0) gunShootTimer--;
+
+    const gW = Math.floor(RW * 0.22);
+    const gH = Math.floor(RH * 0.3);
+    const gX = Math.floor(RW / 2 - gW / 2 + bobX + shakeOffX * 0.3);
+    const gY = Math.floor(RH - gH + bobY + recoil + shakeOffY * 0.3);
+
+    // Gun shadow
+    off.fillStyle = 'rgba(0,0,0,0.5)';
+    off.fillRect(gX + 4, gY + 4, gW, gH);
+
+    // Gun barrel
+    const barrelX = gX + Math.floor(gW*0.38);
+    const barrelY = gY;
+    const barrelW = Math.floor(gW*0.24);
+    const barrelH = Math.floor(gH*0.55);
+    off.fillStyle = '#4a4a4a';
+    off.fillRect(barrelX, barrelY, barrelW, barrelH);
+    off.fillStyle = '#333';
+    off.fillRect(gX + Math.floor(gW*0.41), gY, Math.floor(gW*0.18), Math.floor(gH*0.5));
+
+    // Muzzle flash on barrel tip
+    if (muzzleFlashTimer > 0) {
+        const flashAlpha = muzzleFlashTimer / 6;
+        const fx = barrelX + Math.floor(barrelW / 2);
+        const fy = barrelY;
+        const fr = Math.floor(barrelW * (1.2 + Math.random() * 0.8));
+
+        off.fillStyle = `rgba(255,240,180,${flashAlpha * 0.95})`;
+        off.beginPath();
+        off.arc(fx, fy, fr, 0, Math.PI * 2);
+        off.fill();
+
+        off.fillStyle = `rgba(255,255,255,${flashAlpha * 0.7})`;
+        off.beginPath();
+        off.arc(fx, fy, Math.floor(fr * 0.5), 0, Math.PI * 2);
+        off.fill();
+
+        // Flash spikes
+        for (let s = 0; s < 7; s++) {
+            const sAngle = (s / 7) * Math.PI * 2 + Math.random() * 0.4;
+            const sLen = fr * (1.5 + Math.random());
+            off.strokeStyle = `rgba(255,220,80,${flashAlpha * 0.8})`;
+            off.lineWidth = 1;
+            off.beginPath();
+            off.moveTo(fx, fy);
+            off.lineTo(fx + Math.cos(sAngle) * sLen, fy + Math.sin(sAngle) * sLen);
+            off.stroke();
+        }
+        muzzleFlashTimer--;
+    }
+
+    // Gun body
+    off.fillStyle = '#555';
+    off.fillRect(gX + Math.floor(gW*0.1), gY + Math.floor(gH*0.4), Math.floor(gW*0.8), Math.floor(gH*0.4));
+    off.fillStyle = '#666';
+    off.fillRect(gX + Math.floor(gW*0.15), gY + Math.floor(gH*0.42), Math.floor(gW*0.7), Math.floor(gH*0.35));
+
+    // Grip
+    off.fillStyle = '#3a3a3a';
+    off.fillRect(gX + Math.floor(gW*0.35), gY + Math.floor(gH*0.65), Math.floor(gW*0.3), Math.floor(gH*0.35));
+
+    // Crosshair — spreads slightly on shoot
+    const cx = Math.floor(RW / 2);
+    const cy = Math.floor(RH / 2);
+    const spread = gunShootTimer > 0 ? Math.floor(gunShootTimer * 0.5) : 0;
+    off.strokeStyle = 'rgba(200,170,50,0.8)';
+    off.lineWidth = 1;
+    off.beginPath();
+    off.moveTo(cx - 8 - spread, cy); off.lineTo(cx - 3 - spread, cy);
+    off.moveTo(cx + 3 + spread, cy); off.lineTo(cx + 8 + spread, cy);
+    off.moveTo(cx, cy - 8 - spread); off.lineTo(cx, cy - 3 - spread);
+    off.moveTo(cx, cy + 3 + spread); off.lineTo(cx, cy + 8 + spread);
+    off.stroke();
+
+    off.fillStyle = 'rgba(200,170,50,0.75)';
+    off.fillRect(cx - 1, cy - 1, 2, 2);
+
+    // Sanity bar
+    const hpW = Math.floor(RW * 0.2);
+    const hpX = 10, hpY = RH - 22;
+    off.fillStyle = '#1a1408';
+    off.fillRect(hpX, hpY, hpW, 10);
+    const hpPct = Math.max(0, player.health) / 100;
+    const hpColor = hpPct > 0.5 ? '#c8a030' : hpPct > 0.25 ? '#e8c050' : '#ff5500';
+    off.fillStyle = hpColor;
+    off.fillRect(hpX, hpY, Math.floor(hpW * hpPct), 10);
+    off.strokeStyle = '#3a2c10';
+    off.lineWidth = 1;
+    off.strokeRect(hpX, hpY, hpW, 10);
+
+    // Low sanity vignette pulse — yellow-ish dread
+    if (player.health < 40) {
+        const pulse = 0.5 + 0.5 * Math.sin(Date.now() * 0.006);
+        const vigAlpha = ((40 - player.health) / 40) * 0.5 * pulse;
+        const grad = off.createRadialGradient(RW/2, RH/2, RH*0.2, RW/2, RH/2, RH*0.85);
+        grad.addColorStop(0, `rgba(80,40,0,0)`);
+        grad.addColorStop(1, `rgba(80,40,0,${vigAlpha.toFixed(2)})`);
+        off.fillStyle = grad;
+        off.fillRect(0, 0, RW, RH);
+    }
+
+    // Kill popups
+    for (let i = killPopups.length - 1; i >= 0; i--) {
+        const kp = killPopups[i];
+        const floatY = Math.floor(RH * 0.35 - (1 - kp.life) * 20);
+        off.globalAlpha = kp.life;
+        off.fillStyle = '#e8d060';
+        off.font = `bold ${Math.floor(RW * 0.04)}px 'Courier New'`;
+        off.textAlign = 'center';
+        off.fillText('ENTITY FLED', RW / 2, floatY);
+        off.globalAlpha = 1;
+        kp.life -= kp.decay;
+        if (kp.life <= 0) killPopups.splice(i, 1);
+    }
+    off.textAlign = 'left';
+
+    // Mobile joystick visual
+    if (isMobile) {
+        const jBaseX = Math.floor(RW * 0.13);
+        const jBaseY = Math.floor(RH * 0.82);
+        const jR = Math.floor(RW * 0.08);
+        off.strokeStyle = 'rgba(200,160,30,0.25)';
+        off.lineWidth = 2;
+        off.beginPath(); off.arc(jBaseX, jBaseY, jR, 0, Math.PI*2); off.stroke();
+        const thumbX = jBaseX + Math.floor(joystick.dx * jR * 0.8);
+        const thumbY = jBaseY + Math.floor(joystick.dy * jR * 0.8);
+        off.fillStyle = 'rgba(200,160,30,0.4)';
+        off.beginPath(); off.arc(thumbX, thumbY, Math.floor(jR*0.45), 0, Math.PI*2); off.fill();
+    }
+}
+
+// ===================== UPDATE =====================
+function update() {
+    if (!gameRunning) return;
+    if (player.shootCooldown > 0) player.shootCooldown--;
+
+    // Update particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx; p.y += p.vy;
+        p.life -= p.decay;
+        if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    const cos = Math.cos(player.angle);
+    const sin = Math.sin(player.angle);
+    const sp = player.speed;
+    let nx = player.x, ny = player.y;
+
+    if (isMobile && joystick.active) {
+        // Joystick: forward/back on Y, strafe on X
+        nx += (cos * -joystick.dy + -sin * joystick.dx) * sp;
+        ny += (sin * -joystick.dy + cos * joystick.dx) * sp;
+    } else {
+        if (keys['w']) { nx += cos * sp; ny += sin * sp; }
+        if (keys['s']) { nx -= cos * sp; ny -= sin * sp; }
+        if (keys['a']) { player.angle -= 0.065; }
+        if (keys['d']) { player.angle += 0.065; }
+        if (keys['q']) { nx -= sin * sp; ny += cos * sp; }
+    }
+
+    // Collision with walls
+    const margin = 0.3;
+    if (MAP[Math.floor(ny + (sin > 0 ? margin : -margin))][Math.floor(player.x)] === 0) player.y = ny;
+    if (MAP[Math.floor(player.y)][Math.floor(nx + (cos > 0 ? margin : -margin))] === 0) player.x = nx;
+
+    // Enemy AI
+    for (let i = enemies.length - 1; i >= 0; i--) {
+        const e = enemies[i];
+
+        // Tick dying animation
+        if (e.dying) {
+            e.dyingTimer--;
+            if (e.dyingTimer <= 0) enemies.splice(i, 1);
+            continue;
+        }
+
+        const dx = player.x - e.x;
+        const dy = player.y - e.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+
+        if (dist < 0.5) {
+            player.health -= 0.4;
+            document.getElementById('health').innerText = Math.floor(Math.max(0, player.health));
+            hitflash.style.background = 'rgba(255,0,0,0.45)';
+            setTimeout(() => hitflash.style.background = 'rgba(255,0,0,0)', 120);
+            triggerShake(10, 16);
+            e.hitTimer = 5;
+
+            if (player.health <= 0) {
+                gameRunning = false;
+                overlay.style.display = 'flex';
+                overlay.innerHTML = `
+                    <h1 style="color:#ff3333">YOU DIED</h1>
+                    <p style="color:#aaa; margin:10px">${currentLevel === 0 ? 'The entity found you.' : 'The creature dragged you under.'}</p>
+                    <p style="font-size:24px; color:${currentLevel===0?'#e8d060':'#4af'}; margin:10px">Entities Fled: ${player.score}</p>
+                    <button class="start-btn" onclick="location.reload()" style="margin-top:20px; padding:12px 36px; background:#ff3333; color:#fff; border:none; font-family:'Courier New'; font-size:18px; cursor:pointer; box-shadow:0 0 20px #ff0000;">PLAY AGAIN</button>
+                `;
+                return;
+            }
+        }
+
+        // Move toward player
+        if (dist > 0.1) {
+            const mx = (dx / dist) * e.speed;
+            const my = (dy / dist) * e.speed;
+            const ex2 = e.x + mx;
+            const ey2 = e.y + my;
+            if (MAP[Math.floor(ey2)][Math.floor(e.x)] === 0) e.y = ey2;
+            if (MAP[Math.floor(e.y)][Math.floor(ex2)] === 0) e.x = ex2;
+        }
+    }
+}
+
+// ===================== RENDER =====================
+let currentFOV = Math.PI / 3;
+
+function render() {
+    // Compute FOV ONCE per frame — shared by castRays and drawSprites
+    fovBreathe += 0.018;
+    const breathe = Math.sin(fovBreathe) * 0.012;
+    const warp = deathWarpTimer > 0 ? Math.sin(deathWarpTimer * 0.6) * 0.06 : 0;
+    if (deathWarpTimer > 0) deathWarpTimer--;
+    currentFOV = Math.PI / 3 + breathe + warp;
+
+    castRays();
+    drawSprites();
+    drawHUD();
+
+    // Scale up with screen shake offset
+    ctx.imageSmoothingEnabled = false;
+    ctx.save();
+    ctx.translate(shakeOffX, shakeOffY);
+    ctx.drawImage(offCanvas, 0, 0, W, H);
+    ctx.restore();
+}
+
+// ===================== LOOP =====================
+function loop() {
+    update();
+    render();
+    requestAnimationFrame(loop);
+}
+
+function startGame() {
+    overlay.style.display = 'none';
+    gameRunning = true;
+    if (!isMobile) canvas.requestPointerLock();
+}
+
+resize();
+loop();
+</script>
+</body>
+</html>
